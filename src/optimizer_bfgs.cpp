@@ -7,6 +7,11 @@ Optimizer_bfgs::Optimizer_bfgs(InputParams& IP) : Optimizer(IP) {
     need_write_model = true;
     need_write_original_kernel = true;
 
+    // the gradient used in bfgs should not be normalized by kernel density. Otherwise, y_k = g_{k+1} - g_k is not the
+    // difference of gradient, because kernel density varies with iterations.
+    // Kernel density is applied to the initial inverse Hessian H0_k instead (see calculate_bfgs_descent_direction)
+    density_normalization_in_processing = false;
+
     // initialize sizes
     // array_3d_forward.resize(n_total_loc_grid_points);
     // array_3d_backward.resize(n_total_loc_grid_points);
@@ -49,7 +54,7 @@ Optimizer_bfgs::~Optimizer_bfgs() {
 // ------------------ specified functions ------------------
 // ---------------------------------------------------------
 
-// smooth kernels (multigrid) + kernel normalization (kernel density normalization)
+// smooth kernels (multigrid) + bfgs descent direction (kernel density is applied to the initial inverse Hessian)
 void Optimizer_bfgs::processing_kernels(InputParams& IP, Grid& grid, IO_utils& io, int& i_inv) {
     
     // initialize and backup model_update (perturbation)
@@ -58,11 +63,11 @@ void Optimizer_bfgs::processing_kernels(InputParams& IP, Grid& grid, IO_utils& i
     // check kernel value range
     check_kernel_value_range(grid);
 
-    // multigrid parameterization + kernel density normalization
+    // multigrid parameterization (without kernel density normalization)
     // Ks_loc, Keta_loc, Kxi_loc
     // --> 
     // Ks_processing_loc, Keta_processing_loc, Kxi_processing_loc
-    Kernel_postprocessing::process_kernels(IP, grid); 
+    Kernel_postprocessing::process_kernels(IP, grid, density_normalization_in_processing);
 
     // write bfgs gradient (Ks_processing_loc, Keta_processing_loc, Kxi_processing_loc)
     write_bfgs_gradient(grid, io, i_inv);
@@ -72,8 +77,8 @@ void Optimizer_bfgs::processing_kernels(InputParams& IP, Grid& grid, IO_utils& i
     // backup bfgs gradient (Ks_processing_loc, Keta_processing_loc, Kxi_processing_loc) to Ks_bfgs_loc, Keta_bfgs_loc, Kxi_bfgs_loc
     // backup_bfgs_gradient(grid);
     
-    // calculate bfgs descent direction
-    calculate_bfgs_descent_direction(grid, io, i_inv);
+    // calculate bfgs descent direction (including kernel density preconditioning)
+    calculate_bfgs_descent_direction(IP, grid, io, i_inv);
 
     // normalize kernels to -1 ~ 1
     Kernel_postprocessing::normalize_kernels(grid);
@@ -328,8 +333,12 @@ bool Optimizer_bfgs::check_conditions_for_line_search(InputParams& IP, Grid& gri
 // calculate bfgs descent direction 
 // y_i = g_{i+1} - g_i, gradient difference
 // s_i = m_{i+1} - m_i, model difference
-void Optimizer_bfgs::calculate_bfgs_descent_direction(Grid& grid, IO_utils& io, int& i_inv) {
+// D = 1 / pow(kernel density, Kdensity_coe), diagonal preconditioner in the initial inverse Hessian H0_k = gamma_k * D
+void Optimizer_bfgs::calculate_bfgs_descent_direction(InputParams& IP, Grid& grid, IO_utils& io, int& i_inv) {
     if(subdom_main && id_sim==0){    // calculate bfgs descent direction only for main of level 3 and main of level 1
+        std::vector<CUSTOMREAL> D_s, D_xi, D_eta;
+        calculate_density_preconditioner(IP, grid, D_s, D_xi, D_eta);
+
         if (i_inv > 0) {
 
             // initialize vectors for two-loop recursion
@@ -383,8 +392,8 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(Grid& grid, IO_utils& io, 
                 
             }
 
-            // --------------- step 3, scaling of initial Hessian H0_k  (in this step, descent_dir is z)
-            // substep 1, calculate gamma_k = (s_{k-1}^T * y_{k-1}) / (y_{k-1}^T * y_{k-1})
+            // --------------- step 3, scaling of initial inverse Hessian H0_k  (in this step, descent_dir is z)
+            // substep 1, calculate gamma_k = (s_{k-1}^T * y_{k-1}) / (y_{k-1}^T * D * y_{k-1})
             int i_bfgs = i_inv - 1;
             get_model_dif_slowness(grid, io, i_bfgs, sk_s);     // obtain s_{k-1} (model difference)
             get_model_dif_xi(grid, io, i_bfgs, sk_xi);          // obtain s_{k-1} (model difference)
@@ -396,17 +405,23 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(Grid& grid, IO_utils& io, 
             sT_y  = grid_value_dot_product(sk_s.data(), yk_s.data(), n_total_loc_grid_points);
             sT_y += grid_value_dot_product(sk_xi.data(), yk_xi.data(), n_total_loc_grid_points);
             sT_y += grid_value_dot_product(sk_eta.data(), yk_eta.data(), n_total_loc_grid_points);
-            CUSTOMREAL yT_y = _0_CR;
-            yT_y  = grid_value_dot_product(yk_s.data(), yk_s.data(), n_total_loc_grid_points);
-            yT_y += grid_value_dot_product(yk_xi.data(), yk_xi.data(), n_total_loc_grid_points);
-            yT_y += grid_value_dot_product(yk_eta.data(), yk_eta.data(), n_total_loc_grid_points);
-            CUSTOMREAL gamma_k = sT_y / yT_y;
-
-            // substep 2, z = gamma_k * q (because H0_k = gamma_k * I)
+            // y -> D^(1/2) * y, then y^T * D * y is the dot product of the scaled y (y is reloaded in step 4)
             for (int idx = 0; idx < n_total_loc_grid_points; idx++) {
-                grid.Ks_processing_loc[idx]   *= gamma_k;
-                grid.Kxi_processing_loc[idx]  *= gamma_k;
-                grid.Keta_processing_loc[idx] *= gamma_k;
+                yk_s[idx]   *= std::sqrt(D_s[idx]);
+                yk_xi[idx]  *= std::sqrt(D_xi[idx]);
+                yk_eta[idx] *= std::sqrt(D_eta[idx]);
+            }
+            CUSTOMREAL yT_D_y = _0_CR;
+            yT_D_y  = grid_value_dot_product(yk_s.data(), yk_s.data(), n_total_loc_grid_points);
+            yT_D_y += grid_value_dot_product(yk_xi.data(), yk_xi.data(), n_total_loc_grid_points);
+            yT_D_y += grid_value_dot_product(yk_eta.data(), yk_eta.data(), n_total_loc_grid_points);
+            CUSTOMREAL gamma_k = sT_y / yT_D_y;
+
+            // substep 2, z = gamma_k * D * q (because H0_k = gamma_k * D)
+            for (int idx = 0; idx < n_total_loc_grid_points; idx++) {
+                grid.Ks_processing_loc[idx]   *= gamma_k * D_s[idx];
+                grid.Kxi_processing_loc[idx]  *= gamma_k * D_xi[idx];
+                grid.Keta_processing_loc[idx] *= gamma_k * D_eta[idx];
             }
 
             // --------------- step 4, loop for i = k-Mbfgs, k-Mbfgs+1, ..., k-1  (in this step, descent_dir is z)
@@ -436,11 +451,59 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(Grid& grid, IO_utils& io, 
             // do nothing. Now, grid.Ks_processing_loc is the descent direction
 
         } else {
-            // for the first iteration, use steepest descent (do nothing)
+            // for the first iteration, use preconditioned steepest descent, z = D * g_0
+            for (int idx = 0; idx < n_total_loc_grid_points; idx++) {
+                grid.Ks_processing_loc[idx]   *= D_s[idx];
+                grid.Kxi_processing_loc[idx]  *= D_xi[idx];
+                grid.Keta_processing_loc[idx] *= D_eta[idx];
+            }
         }
     }
     
     synchronize_all_world();
+}
+
+
+// calculate diagonal preconditioner D = 1 / pow(kernel density, Kdensity_coe) at current model
+// The smoothed kernel density (K*_density_processing_loc) is used. It must not be rescaled (normalize_kernels) before.
+void Optimizer_bfgs::calculate_density_preconditioner(InputParams& IP, Grid& grid, std::vector<CUSTOMREAL>& D_s, std::vector<CUSTOMREAL>& D_xi, std::vector<CUSTOMREAL>& D_eta) {
+    D_s.resize(n_total_loc_grid_points);
+    D_xi.resize(n_total_loc_grid_points);
+    D_eta.resize(n_total_loc_grid_points);
+
+    // step 1, kernel density without depth taper. The gradient has been tapered, so the taper should not be compensated by D.
+    CUSTOMREAL max_density_loc = _0_CR;
+    for (int k = 0; k < loc_K; k++) {
+        CUSTOMREAL r      = grid.get_r_min() + (k + grid.get_offset_k()) * grid.get_delta_r();
+        CUSTOMREAL weight = Kernel_postprocessing::get_depth_taper_weight(r, IP.get_depth_taper());
+        CUSTOMREAL inv_weight = (weight > _0_CR) ? _1_CR / weight : _0_CR;
+        for (int j = 0; j < loc_J; j++) {
+            for (int i = 0; i < loc_I; i++) {
+                int idx = I2V(i,j,k);
+                D_s[idx]   = std::abs(grid.Ks_density_processing_loc[idx])   * inv_weight;
+                D_xi[idx]  = std::abs(grid.Kxi_density_processing_loc[idx])  * inv_weight;
+                D_eta[idx] = std::abs(grid.Keta_density_processing_loc[idx]) * inv_weight;
+                max_density_loc = std::max(max_density_loc, std::max(D_s[idx], std::max(D_xi[idx], D_eta[idx])));
+            }
+        }
+    }
+
+    // step 2, maximum kernel density among subdomains (level 2). Slowness, xi and eta share the same scaling factor to keep their relative amplitude
+    CUSTOMREAL max_density = _0_CR;
+    allreduce_cr_single_max(max_density_loc, max_density);
+
+    // step 3, density -> D. The constant factor pow(max_density, Kdensity_coe) does not matter because it is absorbed by gamma_k
+    for (int idx = 0; idx < n_total_loc_grid_points; idx++) {
+        if (max_density > _0_CR) {
+            D_s[idx]   = std::pow(std::max(D_s[idx]   / max_density, density_water_level), -Kdensity_coe);
+            D_xi[idx]  = std::pow(std::max(D_xi[idx]  / max_density, density_water_level), -Kdensity_coe);
+            D_eta[idx] = std::pow(std::max(D_eta[idx] / max_density, density_water_level), -Kdensity_coe);
+        } else {
+            D_s[idx]   = _1_CR;
+            D_xi[idx]  = _1_CR;
+            D_eta[idx] = _1_CR;
+        }
+    }
 }
 
 

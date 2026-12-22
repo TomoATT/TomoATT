@@ -25,6 +25,10 @@ protected:
     bool need_write_model     = false;
     bool need_write_original_kernel    = false;
 
+    // true:  kernels are divided by pow(kernel density, Kdensity_coe) in process_kernels (gradient descent)
+    // false: process_kernels returns the smoothed gradient only. Kernel density is used elsewhere (bfgs, in the initial inverse Hessian)
+    bool density_normalization_in_processing = true;
+
     int n_total_loc_grid_points;    // number of local grid points
     CUSTOMREAL alpha;            // step length tried in line search
     CUSTOMREAL backup_alpha;     // backup of tried step length, used for reverse to original model in line search

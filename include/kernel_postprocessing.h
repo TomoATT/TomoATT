@@ -15,7 +15,8 @@ namespace Kernel_postprocessing {
     // Ks_loc, Keta_loc, Kxi_loc
     // --> 
     // Ks_update_loc, Keta_update_loc, Kxi_update_loc
-    void process_kernels(InputParams& IP, Grid& grid);
+    // density_normalization: if false, kernels are only smoothed (not divided by pow(kernel density, Kdensity_coe)).
+    void process_kernels(InputParams& IP, Grid& grid, bool density_normalization = true);
     
     // normalize kernels to -1 ~ 1
     void normalize_kernels(Grid& grid);
@@ -37,7 +38,10 @@ namespace Kernel_postprocessing {
     void shared_boundary_of_processing_kernels(Grid& grid);
 
     // METHOD 1, multigrid parameterization + kernel density normalization
-    void multigrid_parameterization_density_normalization(InputParams& IP, Grid& grid);
+    void multigrid_parameterization_density_normalization(InputParams& IP, Grid& grid, bool density_normalization);
+
+    // weight of model update at radius r (0 above taper[0], 1 below taper[1], cosine taper in between)
+    CUSTOMREAL get_depth_taper_weight(CUSTOMREAL r, const CUSTOMREAL* taper);
 
     // (kernel rescaling to -1.0 - +1.0)
     void kernel_rescaling_to_unit(Grid& grid); 

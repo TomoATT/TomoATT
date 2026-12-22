@@ -262,7 +262,7 @@ std::vector<CUSTOMREAL> Optimizer::determine_step_length_line_search(InputParams
         // Ks_loc, Keta_loc, Kxi_loc
         // --> 
         // Ks_processing_loc, Keta_processing_loc, Kxi_processing_loc
-        Kernel_postprocessing::process_kernels(IP, grid); 
+        Kernel_postprocessing::process_kernels(IP, grid, density_normalization_in_processing);
 
         // substep 5, --------- evaluate the update performance ---------     
         exit_flag = check_conditions_for_line_search(IP, grid, io, i_inv, sub_iter, quit_sub_iter, v_obj_inout, v_obj_try);
