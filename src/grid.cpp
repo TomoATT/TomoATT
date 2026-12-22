@@ -1208,8 +1208,9 @@ void Grid::set_array_from_vis(CUSTOMREAL* arr) {
         }
     }
 
-    // set values to ghost layer
+    // set values to ghost layer (6 faces)
     send_recev_boundary_data(arr);
+    send_recev_boundary_data_kosumi(arr);
 
 }
 

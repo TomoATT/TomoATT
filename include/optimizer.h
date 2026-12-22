@@ -82,8 +82,8 @@ protected:
     bool is_write_model(InputParams& IP, int& i_inv);
     bool is_write_kernel(InputParams& IP, int& i_inv);
 
-    // vector dot product
-    CUSTOMREAL grid_value_dot_product(CUSTOMREAL* vec1, CUSTOMREAL* vec2, int n);
+    // dot product of two local arrays (size: loc_I*loc_J*loc_K) over the whole domain. Ghost points are excluded.
+    CUSTOMREAL grid_value_dot_product(Grid& grid, const CUSTOMREAL* vec1, const CUSTOMREAL* vec2);
 
     // evaluate line search performance
     virtual bool check_conditions_for_line_search(InputParams& IP, Grid& grid, IO_utils& io, int& i_inv, int sub_iter, int quit_sub_iter, CUSTOMREAL v_obj_inout, CUSTOMREAL v_obj_try){return false;};

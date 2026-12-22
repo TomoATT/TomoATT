@@ -140,14 +140,14 @@ bool Optimizer_bfgs::check_conditions_for_line_search(InputParams& IP, Grid& gri
 
         // Ks_update_loc is -p = - alpha * (m_k+1 - m_k)
         // Ks_bfgs_loc is the backup of gradient at current model = g_k, that is, grad_f(x_k)
-        proj_current -= grid_value_dot_product(grid.Ks_update_loc, Ks_bfgs_loc.data(), n_total_loc_grid_points);
-        proj_current -= grid_value_dot_product(grid.Kxi_update_loc, Kxi_bfgs_loc.data(), n_total_loc_grid_points);
-        proj_current -= grid_value_dot_product(grid.Keta_update_loc, Keta_bfgs_loc.data(), n_total_loc_grid_points);
+        proj_current -= grid_value_dot_product(grid, grid.Ks_update_loc, Ks_bfgs_loc.data());
+        proj_current -= grid_value_dot_product(grid, grid.Kxi_update_loc, Kxi_bfgs_loc.data());
+        proj_current -= grid_value_dot_product(grid, grid.Keta_update_loc, Keta_bfgs_loc.data());
 
         // Ks_processing_loc is gradient at tried model = g_k+1 = grad_f(x_k+1)
-        proj_tried -= grid_value_dot_product(grid.Ks_update_loc, grid.Ks_processing_loc.data(), n_total_loc_grid_points);
-        proj_tried -= grid_value_dot_product(grid.Kxi_update_loc, grid.Kxi_processing_loc.data(), n_total_loc_grid_points);
-        proj_tried -= grid_value_dot_product(grid.Keta_update_loc, grid.Keta_processing_loc.data(), n_total_loc_grid_points);
+        proj_tried -= grid_value_dot_product(grid, grid.Ks_update_loc, grid.Ks_processing_loc.data());
+        proj_tried -= grid_value_dot_product(grid, grid.Kxi_update_loc, grid.Kxi_processing_loc.data());
+        proj_tried -= grid_value_dot_product(grid, grid.Keta_update_loc, grid.Keta_processing_loc.data());
 
         if (proj_tried >= proj_current){
             cond_curvature = true;
@@ -372,15 +372,15 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(InputParams& IP, Grid& gri
                 get_gradient_dif_slowness(grid, io, i_bfgs, yk_s);     // obtain y_i (gradient difference)
                 get_gradient_dif_xi(grid, io, i_bfgs, yk_xi);          // obtain y_i (gradient difference)
                 get_gradient_dif_eta(grid, io, i_bfgs, yk_eta);        // obtain y_i (gradient difference)
-                rho[i_bfgs]     = grid_value_dot_product(yk_s.data(), sk_s.data(), n_total_loc_grid_points);      // for slowness
-                rho[i_bfgs]    += grid_value_dot_product(yk_xi.data(), sk_xi.data(), n_total_loc_grid_points);   // for xi
-                rho[i_bfgs]    += grid_value_dot_product(yk_eta.data(), sk_eta.data(), n_total_loc_grid_points);  // for eta
+                rho[i_bfgs]     = grid_value_dot_product(grid, yk_s.data(), sk_s.data());      // for slowness
+                rho[i_bfgs]    += grid_value_dot_product(grid, yk_xi.data(), sk_xi.data());   // for xi
+                rho[i_bfgs]    += grid_value_dot_product(grid, yk_eta.data(), sk_eta.data());  // for eta
                 rho[i_bfgs]     = 1.0 / rho[i_bfgs];
 
                 // --------------- substep 2, calculate alpha_i = rho_i * s_i^T * q
-                alpha_bfgs[i_bfgs]  = grid_value_dot_product(sk_s.data(), grid.Ks_processing_loc.data(), n_total_loc_grid_points);
-                alpha_bfgs[i_bfgs] += grid_value_dot_product(sk_xi.data(), grid.Kxi_processing_loc.data(), n_total_loc_grid_points);
-                alpha_bfgs[i_bfgs] += grid_value_dot_product(sk_eta.data(), grid.Keta_processing_loc.data(), n_total_loc_grid_points);  
+                alpha_bfgs[i_bfgs]  = grid_value_dot_product(grid, sk_s.data(), grid.Ks_processing_loc.data());
+                alpha_bfgs[i_bfgs] += grid_value_dot_product(grid, sk_xi.data(), grid.Kxi_processing_loc.data());
+                alpha_bfgs[i_bfgs] += grid_value_dot_product(grid, sk_eta.data(), grid.Keta_processing_loc.data());  
                 alpha_bfgs[i_bfgs] *= rho[i_bfgs];
 
                 // --------------- substep 3, q = q - alpha_i * y_i
@@ -402,9 +402,9 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(InputParams& IP, Grid& gri
             get_gradient_dif_xi(grid, io, i_bfgs, yk_xi);       // obtain y_{k-1} (gradient difference)
             get_gradient_dif_eta(grid, io, i_bfgs, yk_eta);     // obtain y_{k-1} (gradient difference)
             CUSTOMREAL sT_y = _0_CR;
-            sT_y  = grid_value_dot_product(sk_s.data(), yk_s.data(), n_total_loc_grid_points);
-            sT_y += grid_value_dot_product(sk_xi.data(), yk_xi.data(), n_total_loc_grid_points);
-            sT_y += grid_value_dot_product(sk_eta.data(), yk_eta.data(), n_total_loc_grid_points);
+            sT_y  = grid_value_dot_product(grid, sk_s.data(), yk_s.data());
+            sT_y += grid_value_dot_product(grid, sk_xi.data(), yk_xi.data());
+            sT_y += grid_value_dot_product(grid, sk_eta.data(), yk_eta.data());
             // y -> D^(1/2) * y, then y^T * D * y is the dot product of the scaled y (y is reloaded in step 4)
             for (int idx = 0; idx < n_total_loc_grid_points; idx++) {
                 yk_s[idx]   *= std::sqrt(D_s[idx]);
@@ -412,9 +412,9 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(InputParams& IP, Grid& gri
                 yk_eta[idx] *= std::sqrt(D_eta[idx]);
             }
             CUSTOMREAL yT_D_y = _0_CR;
-            yT_D_y  = grid_value_dot_product(yk_s.data(), yk_s.data(), n_total_loc_grid_points);
-            yT_D_y += grid_value_dot_product(yk_xi.data(), yk_xi.data(), n_total_loc_grid_points);
-            yT_D_y += grid_value_dot_product(yk_eta.data(), yk_eta.data(), n_total_loc_grid_points);
+            yT_D_y  = grid_value_dot_product(grid, yk_s.data(), yk_s.data());
+            yT_D_y += grid_value_dot_product(grid, yk_xi.data(), yk_xi.data());
+            yT_D_y += grid_value_dot_product(grid, yk_eta.data(), yk_eta.data());
             CUSTOMREAL gamma_k = sT_y / yT_D_y;
 
             // substep 2, z = gamma_k * D * q (because H0_k = gamma_k * D)
@@ -431,9 +431,9 @@ void Optimizer_bfgs::calculate_bfgs_descent_direction(InputParams& IP, Grid& gri
                 get_gradient_dif_xi(grid, io, i_bfgs, yk_xi);       // obtain y_i (gradient difference)
                 get_gradient_dif_eta(grid, io, i_bfgs, yk_eta);     // obtain y_i (gradient difference)
                 CUSTOMREAL beta = _0_CR;
-                beta  = grid_value_dot_product(yk_s.data(), grid.Ks_processing_loc.data(), n_total_loc_grid_points);
-                beta += grid_value_dot_product(yk_xi.data(), grid.Kxi_processing_loc.data(), n_total_loc_grid_points);
-                beta += grid_value_dot_product(yk_eta.data(), grid.Keta_processing_loc.data(), n_total_loc_grid_points);
+                beta  = grid_value_dot_product(grid, yk_s.data(), grid.Ks_processing_loc.data());
+                beta += grid_value_dot_product(grid, yk_xi.data(), grid.Kxi_processing_loc.data());
+                beta += grid_value_dot_product(grid, yk_eta.data(), grid.Keta_processing_loc.data());
                 beta *= rho[i_bfgs];
 
                 // --------------- substep 2, z = z + s_i * (alpha_i - beta)

@@ -146,19 +146,19 @@ void Optimizer::determine_step_length_controlled(InputParams& IP, Grid& grid, in
             // For eg 1, the step length trajectory changes at the 26-th iteration for noise-free case. 
 
             CUSTOMREAL norm_grad = _0_CR;
-            norm_grad  = grid_value_dot_product(grid.Ks_update_loc, grid.Ks_update_loc, n_total_loc_grid_points);
-            norm_grad += grid_value_dot_product(grid.Kxi_update_loc, grid.Kxi_update_loc, n_total_loc_grid_points);
-            norm_grad += grid_value_dot_product(grid.Keta_update_loc, grid.Keta_update_loc, n_total_loc_grid_points);
+            norm_grad  = grid_value_dot_product(grid, grid.Ks_update_loc, grid.Ks_update_loc);
+            norm_grad += grid_value_dot_product(grid, grid.Kxi_update_loc, grid.Kxi_update_loc);
+            norm_grad += grid_value_dot_product(grid, grid.Keta_update_loc, grid.Keta_update_loc);
 
             CUSTOMREAL norm_grad_previous = _0_CR;
-            norm_grad_previous  = grid_value_dot_product(grid.Ks_update_loc_previous, grid.Ks_update_loc_previous, n_total_loc_grid_points);
-            norm_grad_previous += grid_value_dot_product(grid.Kxi_update_loc_previous, grid.Kxi_update_loc_previous, n_total_loc_grid_points);
-            norm_grad_previous += grid_value_dot_product(grid.Keta_update_loc_previous, grid.Keta_update_loc_previous, n_total_loc_grid_points);
+            norm_grad_previous  = grid_value_dot_product(grid, grid.Ks_update_loc_previous, grid.Ks_update_loc_previous);
+            norm_grad_previous += grid_value_dot_product(grid, grid.Kxi_update_loc_previous, grid.Kxi_update_loc_previous);
+            norm_grad_previous += grid_value_dot_product(grid, grid.Keta_update_loc_previous, grid.Keta_update_loc_previous);
 
             CUSTOMREAL inner_product = _0_CR;
-            inner_product  = grid_value_dot_product(grid.Ks_update_loc_previous, grid.Ks_update_loc, n_total_loc_grid_points);
-            inner_product += grid_value_dot_product(grid.Kxi_update_loc_previous, grid.Kxi_update_loc, n_total_loc_grid_points);
-            inner_product += grid_value_dot_product(grid.Keta_update_loc_previous, grid.Keta_update_loc, n_total_loc_grid_points);
+            inner_product  = grid_value_dot_product(grid, grid.Ks_update_loc_previous, grid.Ks_update_loc);
+            inner_product += grid_value_dot_product(grid, grid.Kxi_update_loc_previous, grid.Kxi_update_loc);
+            inner_product += grid_value_dot_product(grid, grid.Keta_update_loc_previous, grid.Keta_update_loc);
 
             CUSTOMREAL cos_angle = inner_product / (std::sqrt(norm_grad) * std::sqrt(norm_grad_previous));
             CUSTOMREAL angle = acos(cos_angle) * RAD2DEG;
@@ -462,10 +462,21 @@ bool Optimizer::is_write_kernel(InputParams& IP, int& i_inv){
 }
 
 
-// vector dot product
-// (to do) remove boundary ghost points
-CUSTOMREAL Optimizer::grid_value_dot_product(CUSTOMREAL* vec1, CUSTOMREAL* vec2, int n){
-    CUSTOMREAL local_sum = dot_product(vec1, vec2, n);
+// dot product of two local arrays over the whole domain
+// Ghost points belong to the neighboring subdomains. They are excluded, so that each grid point is counted only once
+// and the result does not depend on the domain decomposition.
+CUSTOMREAL Optimizer::grid_value_dot_product(Grid& grid, const CUSTOMREAL* vec1, const CUSTOMREAL* vec2){
+    const int i_start = grid.get_i_start_loc();
+    const int n_i     = grid.get_i_end_loc() - i_start + 1;
+
+    CUSTOMREAL local_sum = _0_CR;
+    for (int k = grid.get_k_start_loc(); k <= grid.get_k_end_loc(); k++) {
+        for (int j = grid.get_j_start_loc(); j <= grid.get_j_end_loc(); j++) {
+            const int idx = I2V(i_start,j,k);
+            local_sum += dot_product(vec1 + idx, vec2 + idx, n_i);
+        }
+    }
+
     CUSTOMREAL global_sum;
     allreduce_cr_single(local_sum, global_sum);  // reduce among level 2 (multiple subdomains)
     return global_sum;
