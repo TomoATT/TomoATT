@@ -10,7 +10,7 @@ namespace Kernel_postprocessing {
     // Ks_loc, Keta_loc, Kxi_loc
     // --> 
     // Ks_processing_loc, Keta_processing_loc, Kxi_processing_loc
-    void process_kernels(InputParams& IP, Grid& grid) {
+    void process_kernels(InputParams& IP, Grid& grid, bool density_normalization) {
         
         if (subdom_main){ // parallel level 3
             if (id_sim==0){ // parallel level 1
@@ -21,7 +21,7 @@ namespace Kernel_postprocessing {
                     eliminate_ghost_layer_multigrid(grid);
 
                     // multigrid parameterization + kernel density normalization
-                    multigrid_parameterization_density_normalization(IP, grid);
+                    multigrid_parameterization_density_normalization(IP, grid, density_normalization);
                 }
                 // make the boundary values of updated kernels consistent among subdomains
                 shared_boundary_of_processing_kernels(grid);
@@ -178,8 +178,21 @@ namespace Kernel_postprocessing {
     }
 
 
+    // weight of model update at radius r (0 above taper[0], 1 below taper[1], cosine taper in between)
+    CUSTOMREAL get_depth_taper_weight(CUSTOMREAL r, const CUSTOMREAL* taper){
+        CUSTOMREAL depth = radius2depth(r);
+        if (depth < taper[0]) {
+            return _0_CR;
+        } else if (depth < taper[1]) {
+            return (_1_CR - std::cos(PI*(depth - taper[0])/(taper[1] - taper[0]))) / _2_CR;
+        } else {
+            return _1_CR;
+        }
+    }
+
+
     // METHOD 1, multigrid parameterization + kernel density normalization
-    void multigrid_parameterization_density_normalization(InputParams& IP, Grid& grid) {
+    void multigrid_parameterization_density_normalization(InputParams& IP, Grid& grid, bool density_normalization) {
         if (!subdom_main){
             std::cout << "Error: eliminate_ghost_layer_multigrid should be called only when subdom_main==true (main proc of level 3)" << std::endl;
             exit(1);
@@ -209,6 +222,9 @@ namespace Kernel_postprocessing {
 
         CUSTOMREAL weight   = _1_CR;
         CUSTOMREAL * taper  = IP.get_depth_taper();
+
+        // exponent of kernel density. 0 means that kernels are not normalized
+        const CUSTOMREAL density_exponent = density_normalization ? Kdensity_coe : _0_CR;
 
         // check final kernel density
         for (int i_loc = 0; i_loc < loc_I; i_loc++) {
@@ -454,7 +470,7 @@ namespace Kernel_postprocessing {
                                             << ", using absolute value instead."                   
                                             << std::endl;
                             }
-                            grid.Ks_inv_loc[I2V_INV_KNL(i,j,k)] /= std::pow(std::abs(grid.Ks_density_inv_loc[I2V_INV_KNL(i,j,k)]),Kdensity_coe);
+                            grid.Ks_inv_loc[I2V_INV_KNL(i,j,k)] /= std::pow(std::abs(grid.Ks_density_inv_loc[I2V_INV_KNL(i,j,k)]),density_exponent);
                         }
                     }
                 }
@@ -472,7 +488,7 @@ namespace Kernel_postprocessing {
                                             << ", using absolute value instead."                   
                                             << std::endl;
                             }
-                            grid.Keta_inv_loc[I2V_INV_ANI_KNL(i,j,k)] /= std::pow(std::abs(grid.Keta_density_inv_loc[I2V_INV_ANI_KNL(i,j,k)]),Kdensity_coe);
+                            grid.Keta_inv_loc[I2V_INV_ANI_KNL(i,j,k)] /= std::pow(std::abs(grid.Keta_density_inv_loc[I2V_INV_ANI_KNL(i,j,k)]),density_exponent);
                         }
 
                         if(isZero(grid.Kxi_density_inv_loc[I2V_INV_ANI_KNL(i,j,k)])){
@@ -484,7 +500,7 @@ namespace Kernel_postprocessing {
                                             << ", using absolute value instead."                   
                                             << std::endl;
                             }
-                            grid.Kxi_inv_loc[I2V_INV_ANI_KNL(i,j,k)] /= std::pow(std::abs(grid.Kxi_density_inv_loc[I2V_INV_ANI_KNL(i,j,k)]),Kdensity_coe);
+                            grid.Kxi_inv_loc[I2V_INV_ANI_KNL(i,j,k)] /= std::pow(std::abs(grid.Kxi_density_inv_loc[I2V_INV_ANI_KNL(i,j,k)]),density_exponent);
                         }
                     }
                 }
@@ -513,14 +529,7 @@ namespace Kernel_postprocessing {
                 }
 
                 // depth model update taper
-                CUSTOMREAL depth = radius2depth(r_glob);
-                if (depth < taper[0]) {     // weight = 0;
-                    weight = _0_CR;
-                } else if (depth < taper[1]) {
-                    weight = (_1_CR - std::cos(PI*(depth - taper[0])/(taper[1] - taper[0]))) / _2_CR;
-                } else {
-                    weight = _1_CR;
-                }
+                weight = get_depth_taper_weight(r_glob, taper);
 
                 // continue if r is out of the inversion grid
                 if (r_r < _0_CR || r_r_ani < _0_CR) continue;

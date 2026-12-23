@@ -12,6 +12,10 @@ private:
 
     const int Mbfgs = 5; // number of previous steps to store
 
+    // kernel density lower than density_water_level * max(kernel density) is lifted to this level in the preconditioner,
+    // to avoid extremely large update in the region (almost) without data
+    const CUSTOMREAL density_water_level = 1e-3;
+
     // historical model and gradient
     // std::vector<CUSTOMREAL> array_3d_forward;
     // std::vector<CUSTOMREAL> array_3d_backward;
@@ -47,7 +51,7 @@ private:
     // ------------------ specified functions ------------------
     // ---------------------------------------------------------
 
-    // smooth kernels (multigrid)) + kernel normalization (kernel density normalization)
+    // smooth kernels (multigrid) + bfgs descent direction (kernel density is applied to the initial inverse Hessian)
     void processing_kernels(InputParams& IP, Grid& grid, IO_utils& io, int& i_inv) override;
 
 
@@ -66,7 +70,10 @@ private:
 
 
     // calculate bfgs descent direction
-    void calculate_bfgs_descent_direction(Grid& grid, IO_utils& io, int& i_inv);
+    void calculate_bfgs_descent_direction(InputParams& IP, Grid& grid, IO_utils& io, int& i_inv);
+
+    // calculate diagonal preconditioner D = 1 / pow(kernel density, Kdensity_coe) at current model
+    void calculate_density_preconditioner(InputParams& IP, Grid& grid, std::vector<CUSTOMREAL>& D_s, std::vector<CUSTOMREAL>& D_xi, std::vector<CUSTOMREAL>& D_eta);
 
     // backup bfgs gradient
     // void backup_bfgs_gradient(Grid& grid);

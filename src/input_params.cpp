@@ -261,18 +261,6 @@ InputParams::InputParams(std::string& input_file){
                 }
                 if (config["model_update"]["optim_method_0"]["Kdensity_coe"]) {
                     getNodeValue(config["model_update"]["optim_method_0"], "Kdensity_coe", Kdensity_coe);
-                    if (Kdensity_coe < 0.0){
-                        Kdensity_coe = 0.0;
-                        std::cout << std::endl;
-                        std::cout << "Kdensity_coe: " << Kdensity_coe << " is out of range, which is set to be 0.0 in the inversion." << std::endl;
-                        std::cout << std::endl;
-                    }
-                    if (Kdensity_coe > 0.95){
-                        Kdensity_coe = 0.95;
-                        std::cout << std::endl;
-                        std::cout << "Kdensity_coe: " << Kdensity_coe << " is out of range, which is set to be 0.95 in the inversion." << std::endl;
-                        std::cout << std::endl;
-                    }
                 }
             }
 
@@ -296,6 +284,19 @@ InputParams::InputParams(std::string& input_file){
                     regul_lt = regul_lt * DEG2RAD;
                     regul_lp = regul_lp * DEG2RAD;
                 }
+                // kernel density preconditioner (applied to the initial inverse Hessian of lbfgs)
+                if (config["model_update"]["optim_method_1"]["Kdensity_coe"]) {
+                    getNodeValue(config["model_update"]["optim_method_1"], "Kdensity_coe", Kdensity_coe);
+                }
+            }
+
+            // check the range of Kdensity_coe
+            if (Kdensity_coe < 0.0 || Kdensity_coe > 0.95){
+                CUSTOMREAL Kdensity_coe_input = Kdensity_coe;
+                Kdensity_coe = (Kdensity_coe < 0.0) ? 0.0 : 0.95;
+                std::cout << std::endl;
+                std::cout << "Kdensity_coe: " << Kdensity_coe_input << " is out of range, which is set to be " << Kdensity_coe << " in the inversion." << std::endl;
+                std::cout << std::endl;
             }
 
             // smoothing
@@ -1129,6 +1130,8 @@ void InputParams::write_params_to_file() {
     fout << "  # parameters for optim_method 1 (lbfgs)" << std::endl;
     fout << "  optim_method_1:" << std::endl;
     fout << "    max_sub_iterations: "    << max_sub_iterations << " # maximum number of each sub-iteration" << std::endl;
+    fout << "    # Kdensity_coe is used to precondition lbfgs by kernel density:  initial inverse Hessian H0 = gamma * I -> gamma * 1 / pow(density of kernel, Kdensity_coe). The gradient itself is not rescaled." << std::endl;
+    fout << "    Kdensity_coe: " <<  Kdensity_coe << " # default: 0.0,  limited range: 0.0 - 0.95 " << std::endl;
     // fout << "    regularization_weight: " << regularization_weight << " # weight value for regularization (lbfgs mode only)" << std::endl;  // removed on 20260805, JC
 
     // fout << "    coefs_regulalization_rtp: [" << regul_lr << ", " << regul_lt << ", " << regul_lp << "] # regularization coefficients for rtp (lbfgs mode only)" << std::endl;  // removed on 20260805, JC
